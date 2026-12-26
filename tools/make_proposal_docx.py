@@ -654,6 +654,34 @@ def build_review_attachment(md_path, out_path):
             if l.strip() and not l.startswith("---")
             and not l.strip().startswith("文献综述见文献综述附件")]
 
+    # 顺序编码制（GB/T 7714）：附件里按文献综述正文首次引用 [n] 的先后重新编号。
+    # md 的参考文献表按主报告（开题报告）的引用顺序编号（[1]~[16]），与综述里的引用顺序
+    # 不同；这里按综述正文中 [n] 首次出现的次序重排列表，并同步替换正文中的编号。
+    # 2026-12-26 老师反馈“参考文献格式不对，无序号”→ 正文引用改成 [n]，条目改为
+    # 「[n] 作者.题名[J].刊名,年,卷(期):页码.」并严格按引用顺序编号。
+    ref_map = {}
+    for r in refs:
+        m = re.match(r"^\[(\d+)\]\s*(.*)$", r)
+        if m:
+            ref_map[int(m.group(1))] = m.group(2)
+    order = []
+    for t in paras:
+        for m in re.finditer(r"\[(\d+)\]", t):
+            n = int(m.group(1))
+            if n in ref_map and n not in order:
+                order.append(n)
+    for n in ref_map:
+        if n not in order:
+            order.append(n)
+    num_map = {old: new for new, old in enumerate(order, 1)}
+
+    def _renum(m):
+        n = int(m.group(1))
+        return "[%d]" % num_map[n] if n in num_map else m.group(0)
+
+    paras = [re.sub(r"\[(\d+)\]", _renum, t) for t in paras]
+    refs = ["[%d] %s" % (new, ref_map[old]) for new, old in enumerate(order, 1)]
+
     meta = {}
     for l in lines[1:15]:
         m = re.match(r"^\*\*(.+?)[：:]\*\*\s*(.+)$", l.strip())
