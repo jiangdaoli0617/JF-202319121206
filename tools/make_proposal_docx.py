@@ -1,25 +1,29 @@
 # -*- coding: utf-8 -*-
-"""把 开题报告.md 转成 Word 版开题报告（按学校模板的版式）。
+"""把 开题报告.md 转成 Word 版开题报告（直接拿学校的 开题报告模版.docx 原文件填内容）。
 
 生成：
-  开题报告.docx          —— 7 个章节齐全的正式开题报告（不含文末“提交前核对清单”；
-                          第 4 节只列参考文献并写“文献综述见文献综述附件。”，不重排综述全文）
+  开题报告.docx          —— 在 开题报告模版.docx 原文件上填好内容的正式开题报告：
+                          标题/信息表/字号沿用模板；第 4 节只列参考文献并写
+                          “文献综述见文献综述附件。”；不含文末“提交前核对清单”
   文献综述附件.docx      —— 模板中“文献综述见文献综述附件”的附件（文献综述全文 + 参考文献）
 
 依赖：python-docx（pip install python-docx）
 
 运行：在仓库根目录执行
   python tools/make_proposal_docx.py
+  （会读取同目录的 开题报告模版.docx，所以两文件要放在一起）
 
 说明：改动 开题报告.md 后重新跑一遍本脚本即可刷新两份 Word 文档；
-      版式是按 Word 实际渲染调好的，改字号/页边距/列宽后请重新导出 PDF 检查分页。
+      主报告的版式是 Word 实际渲染→PDF 逐页调出来的，改字号/页边距/列宽后请重新导出 PDF 检查分页。
+      注意：旧的“自建版式” build_main() 仍在文件里留着，但 __main__ 已改为调用
+      build_main_template()（原模板版），不要改错函数。
 """
 import os
 import re
 import sys
 
 from docx import Document
-from docx.shared import Pt, Cm
+from docx.shared import Pt, Cm, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL, WD_ROW_HEIGHT_RULE
 from docx.oxml.ns import qn
@@ -255,7 +259,10 @@ def body_paragraph(cell_or_doc, text, first_chars=2, ref_style=False):
 # ---------------------------------------------------------------- 表格
 
 def style_nested_table(t, widths_cm, header=True, cell_mar_v=20):
-    t.style = "Table Grid"
+    try:
+        t.style = "Table Grid"      # 原模板文档里没有 Table Grid 样式，下面自己画框线
+    except KeyError:
+        pass
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.autofit = False
     set_table_widths(t, widths_cm)
@@ -693,10 +700,267 @@ def build_review_attachment(md_path, out_path):
     print("written", out_path, os.path.getsize(out_path))
 
 
+# ---------------------------------------------------------------- 按原模板排版（主报告）
+
+# 原模板里的小标题是彩色的：主要研究内容红色，其余橙色
+TPL_H3_COLOR = {
+    "主要研究内容": "FF0000",
+    "预期成果": "FF5400",
+    "研究方法": "FF5400",
+    "技术路线": "FF5400",
+    "可行性论证": "FF5400",
+}
+
+
+def _tpl_heading_para(p, text, color=None, before=2, after=2):
+    """把已有段落 p 变成模板风格的小标题/节标题。"""
+    pf = p.paragraph_format
+    pf.line_spacing = 1.5
+    pf.space_before = Pt(before)
+    pf.space_after = Pt(after)
+    # 注意：不能在这里设 keep_with_next —— 表格行内的 keepNext 链会让 Word
+    # 把整行（本表第 5 行，内容长达两三页）挪到下一页去，第一页只剩信息表。
+    r = p.add_run(text)
+    r.font.size = Pt(12)
+    if color:
+        r.font.color.rgb = RGBColor.from_string(color)
+    return p
+
+
+def _tpl_heading(cell, text, color=None, before=2, after=2):
+    return _tpl_heading_para(cell.add_paragraph(), text, color=color,
+                             before=before, after=after)
+
+
+def _tpl_body(cell, text, first_chars=2, ref_style=False, color=None):
+    """模板风格的正文段：Body Text 样式（段前段后 6pt）、1.5 倍行距、首行缩进 2 字符。"""
+    p = cell.add_paragraph(style="Body Text")
+    p.paragraph_format.line_spacing = 1.5
+    if ref_style:
+        p.paragraph_format.left_indent = Cm(0.95)
+        p.paragraph_format.first_line_indent = Cm(-0.95)
+    elif first_chars:
+        set_first_line_chars(p, first_chars)
+    p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
+    add_runs(p, text)
+    if color:
+        for r in p.runs:
+            r.font.color.rgb = RGBColor.from_string(color)
+    return p
+
+
+def _tpl_reset_cell(cell):
+    """清空单元格内容（保留 tcPr），返回一个新建的空段。"""
+    tc = cell._tc
+    for el in list(tc):
+        if el.tag != qn("w:tcPr"):
+            tc.remove(el)
+    return cell.add_paragraph()
+
+
+def _split_by_h3(blocks):
+    """把一段块按 h3 拆成若干 [h3名, 块列表]；h3 之前的内容 h3 名为空。"""
+    parts = []
+    cur = None
+    for kind, val in blocks:
+        if kind == "h3":
+            cur = [val, []]
+            parts.append(cur)
+        else:
+            if cur is None:
+                cur = ["", []]
+                parts.append(cur)
+            cur[1].append((kind, val))
+    return parts
+
+
+def _tpl_render_blocks(cell, blocks):
+    """把 md 块渲染进单元格（规则与旧 build_main 相同）。"""
+    for kind, val in blocks:
+        if kind == "p":
+            if val.startswith("文献综述见文献综述附件"):
+                p = _tpl_body(cell, val, first_chars=0, color="FF5400")
+                # 段前段后归零，否则这一行会被挤到下一页单占一个框
+                p.paragraph_format.space_before = Pt(0)
+                p.paragraph_format.space_after = Pt(0)
+            elif re.match(r"^\[\d+\]", val):
+                _tpl_body(cell, val, ref_style=True)
+            else:
+                _tpl_body(cell, val)
+        elif kind == "ol":
+            _tpl_body(cell, val)
+        elif kind == "table":
+            hdr = val[0][0]
+            if "起止日期" in hdr:
+                widths = [3.7, 4.0, 3.2, 4.5]
+                rows = [list(r) for r in val]
+                for r in rows[1:]:
+                    if "~" in r[0]:
+                        a, b = r[0].split("~", 1)
+                        r[0] = a + "\n~" + b
+                add_nested_table(cell, rows, widths, center_all=True)
+            elif hdr == "模块":
+                add_nested_table(cell, val, [2.8, 2.5, 4.3, 5.8])
+            elif hdr == "数据块":
+                add_nested_table(cell, val, [2.4, 1.3, 8.2, 3.5])
+            else:
+                add_nested_table(cell, val, [TEXT_WIDTH * 0.3] * len(val[0]))
+        elif kind == "code":
+            first = val[0].strip() if val else ""
+            if first.startswith("┌"):
+                rows = []
+                for ln in val[1:4]:
+                    cells = [c.strip() for c in ln.strip()[1:-1].split("│")]
+                    rows.append(cells)
+                add_nested_table(cell, rows,
+                                 [2.3, 1.9, 1.9, 2.3, 2.3, 3.1, 1.6],
+                                 header=True, center_all=True)
+            else:
+                add_code_lines(cell, val)
+
+
+def _tpl_box_table(doc, nrows, width=16.12):
+    """模板里那种通栏单列方框表（宽度与原模板表一致：9139 twips ≈ 16.12cm）。"""
+    t = doc.add_table(rows=nrows, cols=1)
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.autofit = False
+    set_table_widths(t, [width])
+    set_table_borders(t, sz=8)
+    set_table_cell_mar(t, top=40, left=110, bottom=40, right=110)
+    return t
+
+
+def build_main_template(md_path, out_path, template_path=None):
+    """在 开题报告模版.docx 原文件上填内容，得到与原模板同版式的 开题报告.docx。"""
+    univ_spaced, report_title, meta, blocks = parse_md(md_path)
+    if template_path is None:
+        template_path = os.path.join(os.path.dirname(os.path.abspath(md_path)),
+                                     "开题报告模版.docx")
+    doc = Document(template_path)
+    body = doc.element.body
+
+    # ---- 1. 删掉模板里表 0 之后的示例正文，只留表 0 与最后的 sectPr ----
+    children = list(body)
+    assert _ln(children[3]) == "tbl", "模板结构变了：第 4 个 body 元素不是表 0"
+    assert _ln(children[-1]) == "sectPr"
+    for ch in children[4:-1]:
+        body.remove(ch)
+
+    # ---- 2. 填表 0 的个人信息（格式沿用模板原有 run）----
+    t0 = doc.tables[0]
+
+    def _set_para(p, text):
+        if p.runs:
+            p.runs[0].text = text
+            for r in p.runs[1:]:
+                r._r.getparent().remove(r._r)
+        else:
+            p.add_run(text)
+
+    _set_para(t0.cell(0, 0).paragraphs[1], "题目名称：" + meta.get("题目名称", ""))
+    _set_para(t0.cell(2, 0).paragraphs[1], "学生姓名：" + meta.get("学生姓名", ""))
+    _set_para(t0.cell(2, 1).paragraphs[1], "：" + meta.get("学生学号", ""))
+    # 题目类型/题目来源/专业名称/导师姓名/专业职称/指导人数 与模板样例相同（开发与设计、
+    # 教师拟定、物联网工程、林杰、讲师、15），保持模板原文不动；如以后 md 里改了，
+    # 这几格也要跟着改，见文末的校验。
+
+    # ---- 3. 拆 md 的 7 个一级章节 ----
+    secs = []
+    cur = None
+    for kind, val in blocks:
+        if kind == "h2":
+            cur = [val, []]
+            secs.append(cur)
+        elif cur is not None:
+            cur[1].append((kind, val))
+    assert len(secs) == 7, "md 应有 7 个 ## 章节，实际 %d 个" % len(secs)
+
+    # ---- 4. 表 0 第 5 行 = 第 1 节（主要研究内容、预期成果）----
+    # 原模板这两行被设了最小行高（11.5cm / 19.2cm）用来撑版面；我们内容长度不同，
+    # 去掉最小行高，让行高随内容自然伸缩。
+    for ri in (4, 5):
+        tr = t0.rows[ri]._tr
+        trPr = tr.find(qn("w:trPr"))
+        if trPr is not None:
+            for h in trPr.findall(qn("w:trHeight")):
+                trPr.remove(h)
+
+    c4 = t0.cell(4, 0)
+    p = _tpl_reset_cell(c4)
+    _tpl_heading_para(p, "1. %s：" % secs[0][0])
+    for name, content in _split_by_h3(secs[0][1]):
+        if name:
+            _tpl_heading(c4, name + "：", TPL_H3_COLOR.get(name))
+        _tpl_render_blocks(c4, content)
+
+    # ---- 5. 表 0 第 6 行 = 第 2 节开头（拟采用的研究思路 + 研究方法）----
+    sec2_parts = _split_by_h3(secs[1][1])
+    sec2_map = dict(sec2_parts)
+    c5 = t0.cell(5, 0)
+    p = _tpl_reset_cell(c5)
+    _tpl_heading_para(p, "2. %s：" % secs[1][0])
+    _tpl_heading(c5, "研究方法：", "FF5400")
+    _tpl_render_blocks(c5, sec2_map["研究方法"])
+
+    # ---- 6. 通栏方框表：技术路线 / 可行性论证 / 3. 现有工作基础 / 4. 参考文献 ----
+    add_gap(doc, 8)
+    t1 = _tpl_box_table(doc, 4)
+
+    c = t1.cell(0, 0)
+    _tpl_heading_para(c.paragraphs[0], "技术路线：", "FF5400")
+    _tpl_render_blocks(c, sec2_map["技术路线"])
+
+    c = t1.cell(1, 0)
+    _tpl_heading_para(c.paragraphs[0], "可行性论证：", "FF5400")
+    _tpl_render_blocks(c, sec2_map["可行性论证"])
+
+    c = t1.cell(2, 0)
+    _tpl_heading_para(c.paragraphs[0], "3. %s：" % secs[2][0], "FF5400")
+    _tpl_render_blocks(c, secs[2][1])
+
+    c = t1.cell(3, 0)
+    _tpl_heading_para(c.paragraphs[0], "4. %s：" % secs[3][0])
+    # 第 4 节只渲染“主要参考文献”（含 md 里的“文献综述见文献综述附件。”一句）；
+    # “### 文献综述”整节不进主报告，全文只在 文献综述附件.docx 里。
+    for name, content in _split_by_h3(secs[3][1]):
+        if name == "主要参考文献":
+            _tpl_render_blocks(c, content)
+
+    # ---- 7. 通栏方框表：5. 工作计划 + 6. 指导教师评价 ----
+    add_gap(doc, 8)
+    t2 = _tpl_box_table(doc, 2)
+
+    c = t2.cell(0, 0)
+    _tpl_heading_para(c.paragraphs[0], "5. %s" % secs[4][0])
+    _tpl_render_blocks(c, secs[4][1])
+
+    c6 = t2.cell(1, 0)
+    p = _tpl_reset_cell(c6)
+    _tpl_heading_para(p, "6. %s：" % secs[5][0])
+    for kind, val in secs[5][1]:
+        if kind in ("p", "ol"):
+            _tpl_body(c6, val, first_chars=0)
+    add_signature_area(c6, "指导教师（签名）：")
+
+    # ---- 8. 单独的方框：7. 评审意见 ----
+    add_gap(doc, 8)
+    t3 = _tpl_box_table(doc, 1)
+    c7 = t3.cell(0, 0)
+    _tpl_heading_para(c7.paragraphs[0], "7. %s：" % secs[6][0])
+    for kind, val in secs[6][1]:
+        if kind in ("p", "ol"):
+            _tpl_body(c7, val, first_chars=0)
+    add_signature_area(c7, "教学系主任（签字）：")
+
+    doc.add_paragraph()   # 表后至少留一段，避免 Word 把表格贴到页底时出问题
+    doc.save(out_path)
+    print("written", out_path, os.path.getsize(out_path))
+
+
 if __name__ == "__main__":
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     # 允许脚本位于别处：用命令行参数或当前目录
     md = sys.argv[1] if len(sys.argv) > 1 else "开题报告.md"
     out = sys.argv[2] if len(sys.argv) > 2 else "开题报告.docx"
-    build_main(md, out)
+    build_main_template(md, out)
     build_review_attachment(md, "文献综述附件.docx")
