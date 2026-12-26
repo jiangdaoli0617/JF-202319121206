@@ -2,8 +2,9 @@
 """把 开题报告.md 转成 Word 版开题报告（按学校模板的版式）。
 
 生成：
-  开题报告.docx          —— 7 个章节齐全的正式开题报告（不含文末“提交前核对清单”）
-  文献综述附件.docx      —— 模板中“文献综述见文献综述附件”的附件（仅文献综述正文）
+  开题报告.docx          —— 7 个章节齐全的正式开题报告（不含文末“提交前核对清单”；
+                          第 4 节只列参考文献并写“文献综述见文献综述附件。”，不重排综述全文）
+  文献综述附件.docx      —— 模板中“文献综述见文献综述附件”的附件（文献综述全文 + 参考文献）
 
 依赖：python-docx（pip install python-docx）
 
@@ -555,10 +556,15 @@ def build_main(md_path, out_path):
     h2_no = 0
     cur_cell = None
     in_section = None
+    # 按模板要求「文献综述见文献综述附件」：主报告里不重排综述全文，
+    # 第 4 节只保留参考文献列表和 md 里写好的“文献综述见文献综述附件。”这一句；
+    # 综述全文由 build_review_attachment() 单独生成到 文献综述附件.docx。
+    skip_review = False
 
     for kind, val in blocks:
         if kind == "h2":
             h2_no += 1
+            skip_review = False
             if cur_cell is not None:
                 add_gap(doc, 8)
             t, cur_cell = add_section_box(doc)
@@ -567,7 +573,12 @@ def build_main(md_path, out_path):
             p.paragraph_format.keep_together = True   # 标题两行不许被分页拆开
             set_run_font(p.add_run("%d. %s" % (h2_no, val)), HEAD_CN, size=14)
             in_section = h2_no
+        elif skip_review:
+            continue
         elif kind == "h3":
+            if val == "文献综述":
+                skip_review = True
+                continue
             p = cur_cell.add_paragraph()
             base_paragraph(p, line=1.3, before=6, after=2)
             p.paragraph_format.keep_together = True
@@ -632,7 +643,9 @@ def build_review_attachment(md_path, out_path):
     # 参考文献部分（供附件后附）
     r0 = next(i for i, l in enumerate(lines) if l.strip() == "### 主要参考文献") + 1
     r1 = i0 - 1
-    refs = [l.strip() for l in lines[r0:r1] if l.strip() and not l.startswith("---")]
+    refs = [l.strip() for l in lines[r0:r1]
+            if l.strip() and not l.startswith("---")
+            and not l.strip().startswith("文献综述见文献综述附件")]
 
     meta = {}
     for l in lines[1:15]:
