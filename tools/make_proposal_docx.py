@@ -209,6 +209,39 @@ def add_runs(p, text, size=None, font=None, force_bold=False):
     return p
 
 
+def superscript_citations(p):
+    """把正文段里的引用序号（[1]、[2-3] 等）设成上标（GB/T 7714 顺序编码制）。
+
+    只用于正文段落；参考文献条目开头的 [n] 不要调用本函数。
+    """
+    from copy import deepcopy
+    pat = re.compile(r"\[\d+(?:[-,，]\d+)*\]")
+    for r in list(p.runs):
+        text = r.text
+        if not pat.search(text):
+            continue
+        rpr = deepcopy(r._r.rPr) if r._r.rPr is not None else None
+        pieces, pos = [], 0
+        for m in pat.finditer(text):
+            if m.start() > pos:
+                pieces.append((text[pos:m.start()], False))
+            pieces.append((m.group(0), True))
+            pos = m.end()
+        if pos < len(text):
+            pieces.append((text[pos:], False))
+        for seg, sup in pieces:
+            nr = p.add_run(seg)
+            if rpr is not None:
+                old = nr._r.rPr
+                if old is not None:
+                    nr._r.remove(old)
+                nr._r.insert(0, deepcopy(rpr))
+            if sup:
+                nr.font.superscript = True
+            r._r.addprevious(nr._r)
+        r._r.getparent().remove(r._r)
+
+
 def clear_cell_text(cell):
     """清空单元格文本（保留一个空段）。"""
     ps = cell.paragraphs
@@ -253,6 +286,8 @@ def body_paragraph(cell_or_doc, text, first_chars=2, ref_style=False):
     elif first_chars:
         set_first_line_chars(p, first_chars)
     add_runs(p, text)
+    if not ref_style:
+        superscript_citations(p)
     return p
 
 
@@ -771,6 +806,8 @@ def _tpl_body(cell, text, first_chars=2, ref_style=False, color=None):
         set_first_line_chars(p, first_chars)
     p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
     add_runs(p, text)
+    if not ref_style:
+        superscript_citations(p)
     if color:
         for r in p.runs:
             r.font.color.rgb = RGBColor.from_string(color)
