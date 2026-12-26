@@ -933,7 +933,9 @@ def build_main_template(md_path, out_path, template_path=None):
     _tpl_render_blocks(c, secs[2][1])
 
     c = t1.cell(3, 0)
-    _tpl_heading_para(c.paragraphs[0], "4. %s：" % secs[3][0])
+    _h4 = _tpl_heading_para(c.paragraphs[0], "4. %s：" % secs[3][0])
+    # 只在这一个标题上开 keepNext，避免“4. 主要参考文献…”孤零零落在页底
+    _h4.paragraph_format.keep_with_next = True
     # 第 4 节只渲染“主要参考文献”（含 md 里的“文献综述见文献综述附件。”一句）；
     # “### 文献综述”整节不进主报告，全文只在 文献综述附件.docx 里。
     for name, content in _split_by_h3(secs[3][1]):
@@ -959,6 +961,7 @@ def build_main_template(md_path, out_path, template_path=None):
     # ---- 8. 单独的方框：7. 评审意见 ----
     add_gap(doc, 8)
     t3 = _tpl_box_table(doc, 1)
+    set_row_cant_split(t3.rows[0])   # 整块不许被分页拆开（否则签字行会单独掉到下一页）
     c7 = t3.cell(0, 0)
     _tpl_heading_para(c7.paragraphs[0], "7. %s：" % secs[6][0])
     for kind, val in secs[6][1]:
