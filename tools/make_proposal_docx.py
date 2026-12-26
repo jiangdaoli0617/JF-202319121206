@@ -857,12 +857,26 @@ def build_main_template(md_path, out_path, template_path=None):
         else:
             p.add_run(text)
 
-    _set_para(t0.cell(0, 0).paragraphs[1], "题目名称：" + meta.get("题目名称", ""))
-    _set_para(t0.cell(2, 0).paragraphs[1], "学生姓名：" + meta.get("学生姓名", ""))
+    def _set_field(cell, text):
+        """把单元格里第一个非空段落的文字改成 text（沿用原 run 的格式）。"""
+        for p in cell.paragraphs:
+            if p.text.strip():
+                _set_para(p, text)
+                return
+        cell.paragraphs[0].add_run(text)
+
+    # 信息表的每一格都以 开题报告.md 的 meta 为准（2026-12-26：指导人数按同导师同学
+    # 杨娟的表格改为 23，模板预填的 15 作废）
+    _set_field(t0.cell(0, 0), "题目名称：" + meta.get("题目名称", ""))
+    _set_field(t0.cell(0, 2), "题目类型：" + meta.get("题目类型", ""))
+    _set_field(t0.cell(1, 2), "题目来源：" + meta.get("题目来源", ""))
+    _set_field(t0.cell(2, 0), "学生姓名：" + meta.get("学生姓名", ""))
+    # 模板这一格把“学  生  学  号”和“：学号”拆成了两段，保留原样只换第二段
     _set_para(t0.cell(2, 1).paragraphs[1], "：" + meta.get("学生学号", ""))
-    # 题目类型/题目来源/专业名称/导师姓名/专业职称/指导人数 与模板样例相同（开发与设计、
-    # 教师拟定、物联网工程、林杰、讲师、15），保持模板原文不动；如以后 md 里改了，
-    # 这几格也要跟着改，见文末的校验。
+    _set_field(t0.cell(2, 2), "专业名称：" + meta.get("专业名称", ""))
+    _set_field(t0.cell(3, 0), "导师姓名：" + meta.get("导师姓名", ""))
+    _set_field(t0.cell(3, 1), "专业职称：" + meta.get("专业职称", ""))
+    _set_field(t0.cell(3, 2), "指导人数：" + meta.get("指导人数", ""))
 
     # ---- 3. 拆 md 的 7 个一级章节 ----
     secs = []
