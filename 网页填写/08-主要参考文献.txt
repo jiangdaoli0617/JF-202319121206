@@ -1,0 +1,17 @@
+[1] 吴琼,李静.基于RFID技术的实验室资产管理系统设计[J].中国新通信,2024,26(12):41-43.
+[2] 李川,刘洲洲,李美蓉.基于数据库与物联网技术的智能仓库设计与研究[J].实验室研究与探索,2023,42(6):131-136.
+[3] 郑诗琨,马春燕,郑剑海,等.便携式实验装置自主借用管理系统设计与实现[J].电子器件,2025,(5):1025-1032.
+[4] 杨凤彪,刘云.STM32F10X系列微控制器标准外设库的应用[J].电子设计工程,2012,20(11):148-150.
+[5] 吴心慧,杨保华.基于RFID技术的门禁系统设计[J].电脑知识与技术,2018,14(13):250-251.
+[6] 钟维.基于超高频RFID的实验室设备管理系统[J].科技创新与应用,2022,12(24):44-48.
+[7] 陈海峰,陈盛闯.基于单片机的OLED显示系统设计与实现[J].电子设计工程,2015,23(20):137-140.
+[8] 宋德杰.AT24C02在单片机中的应用[J].电子制作,2005,(4):17-19.
+[9] 杨阳,李华.基于DS1302芯片的数字时钟设计[J].无线互联科技,2017,(3):77-78.
+[10] 陈沛,陈锦.基于STM32单片机的实验室设备智能管理柜设计[J].机电工程技术,2025,54(14):141-146.
+[11] Sun Wei, Li Fang, Wang Xuanhao, et al. Design of Laboratory Equipment Management Cabinet System Based on STM32 and Wechat Applet[C]//2024 International Seminar on Artificial Intelligence, Computer Technology and Control Engineering (ACTCE). 2024: 476-480.
+[12] 刘鹏.基于云平台的实验室环境监测系统设计[J].工业控制计算机,2023,36(9):104-105+107.
+[13] Yin Jiaqi, Li Qiming, He Yi, et al. Intelligent Laboratory Management System Based on NB-IoT[C]//Proceedings of the 2022 5th International Conference on Telecommunications and Communication Engineering. 2022: 119-125.
+[14] Ma Yichen, Wang Fuyao, Wang Zhuozheng. Intelligent laboratory management system based on Internet of Things[C]//2017 12th International Conference for Internet Technology and Secured Transactions (ICITST). 2017: 464-467.
+[15] 钱平,齐赛赛,孙逊.基于STM32与ESP8266室内环境监测系统的设计[J].无线互联科技,2023,20(9):80-82+110.
+[16] 丁振凡,王小明,邓建明,等.基于Java的串口通信应用编程[J].微型机与应用,2012,31(13):84-86.
+文献综述见文献综述附件。
